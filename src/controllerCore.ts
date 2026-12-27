@@ -50,6 +50,9 @@ export interface ControllerTransport {
   onDisconnect(cb: () => void): () => void;
   /** Firmware revision string if BLE exposes it (DIS 0x180A/0x2A26). */
   readFirmwareVersion?(): Promise<string | null>;
+  /** Battery % if BLE exposes it (Battery Service 0x180F/0x2A19). */
+  readBatteryLevel?(): Promise<number | null>;
+  subscribeBatteryLevel?(cb: (level: number) => void): Promise<() => void>;
 }
 
 export type ControllerState = 'idle' | 'scanning' | 'connecting' | 'connected' | 'error';
@@ -72,6 +75,8 @@ export interface ControllerSnapshot {
   needsUnlockHint: boolean;
   /** Controller firmware revision, null when BLE does not expose it. */
   firmwareVersion: string | null;
+  /** Battery % (0-100), null when BLE does not expose 0x180F. */
+  batteryLevel: number | null;
   lastError: string | null;
 }
 
@@ -108,6 +113,7 @@ export class ControllerCore {
     eventCount: 0,
     needsUnlockHint: false,
     firmwareVersion: null,
+    batteryLevel: null,
     lastError: null,
   };
 
@@ -214,7 +220,7 @@ export class ControllerCore {
     this.stopScan();
     this.emit({
       state: 'connecting', deviceName: device.name, lastError: null, handshakeOk: false,
-      eventCount: 0, needsUnlockHint: false, firmwareVersion: null,
+      eventCount: 0, needsUnlockHint: false, firmwareVersion: null, batteryLevel: null,
       seenButtons: [], lastButton: null, lastButtonMap: null,
       lastFreshButtons: [], pressed: [],
     });
@@ -254,6 +260,26 @@ export class ControllerCore {
             });
           }
         })
+        .catch(() => undefined);
+      // Battery (0x180F) best-effort: read once, then notifications.
+      void this.transport.readBatteryLevel?.()
+        .then((level) => {
+          if (!this.linkActive) return;
+          if (level != null) this.emit({ batteryLevel: level });
+          this.onEvent({
+            type: 'controller.battery',
+            props: { exposed: level != null, level: level ?? -1 },
+          });
+        })
+        .catch(() => undefined);
+      void this.transport.subscribeBatteryLevel?.((level) => {
+        if (!this.linkActive) return;
+        this.emit({ batteryLevel: level });
+        this.onEvent({
+          type: 'controller.battery', action: 'notify',
+          props: { exposed: true, level },
+        });
+      }).then((unsub) => { if (unsub) this.unsubscribers.push(unsub); })
         .catch(() => undefined);
       // Silence checks: no events at 20s, or events only in the
       // first ~2.5min then stopped (fw1.3+ lock shape). Guidance
@@ -307,7 +333,7 @@ export class ControllerCore {
     }
     this.unsubscribers = [];
     try { await this.transport.disconnect(); } catch { /* already gone */ }
-    this.emit({ state: 'idle', deviceName: null, handshakeOk: false, pressed: [], needsUnlockHint: false, firmwareVersion: null });
+    this.emit({ state: 'idle', deviceName: null, handshakeOk: false, pressed: [], needsUnlockHint: false, firmwareVersion: null, batteryLevel: null });
   }
 
   private handleDisconnect(): void {
@@ -321,7 +347,7 @@ export class ControllerCore {
     this.unlockTimers = [];
     this.emit({
       state: 'idle', deviceName: null, handshakeOk: false, pressed: [],
-      firmwareVersion: null, needsUnlockHint: false,
+      firmwareVersion: null, batteryLevel: null, needsUnlockHint: false,
       lastError: 'Controller disconnected',
     });
   }
@@ -425,7 +451,13 @@ export class MockControllerTransport implements ControllerTransport {
   async connect(_id: string): Promise<void> {}
   async disconnect(): Promise<void> {}
   async readFirmwareVersion(): Promise<string | null> {
-    return process.env.EXPO_PUBLIC_MOCK_FIRMWARE ?? null;
+    return (process.env.EXPO_PUBLIC_MOCK_FIRMWARE ?? '') || null;
+  }
+  async readBatteryLevel(): Promise<number | null> {
+    const raw = process.env.EXPO_PUBLIC_MOCK_BATTERY;
+    if (raw == null || raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : null;
   }
   async subscribeMeasurement(cb: (bytes: Uint8Array) => void): Promise<() => void> {
     this.measurementCb = cb;

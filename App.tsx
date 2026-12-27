@@ -147,8 +147,8 @@ const MOCK_MODE = process.env.EXPO_PUBLIC_MOCK_TRAINER === '1';
 const AUTODEMO = MOCK_MODE && process.env.EXPO_PUBLIC_MOCK_AUTODEMO === '1';
 // Simulator screenshot hooks (mock only): open Settings scrolled to a
 // section, and/or preselect a gearing preset. Never set in release builds.
-const MOCK_SETTINGS_SECTION = MOCK_MODE ? process.env.EXPO_PUBLIC_MOCK_SETTINGS : undefined;
-const MOCK_GEARING = MOCK_MODE ? process.env.EXPO_PUBLIC_MOCK_GEARING : undefined;
+const MOCK_SETTINGS_SECTION = MOCK_MODE ? (process.env.EXPO_PUBLIC_MOCK_SETTINGS ?? '') : '';
+const MOCK_GEARING = MOCK_MODE ? (process.env.EXPO_PUBLIC_MOCK_GEARING ?? '') : '';
 
 // Design A (the rider picked "Build A only", Dec 23, 2026): Free/ERG/Road
 // are resistance sources picked by a segmented selector; Builder is
@@ -285,7 +285,7 @@ export default function App() {
     controllerKind: 'ride',
     buttonOverrides: {},
   });
-  const [gearingId, setGearingId] = useState(MOCK_GEARING ?? 'claris-2x8');
+  const [gearingId, setGearingId] = useState(MOCK_GEARING || 'claris-2x8');
   const [controllerKind, setControllerKind] = useState<ControllerKind>('ride');
   const [buttonOverrides, setButtonOverrides] = useState<ButtonOverrides>({});
   const gearing = gearingPreset(gearingId);
@@ -563,7 +563,8 @@ export default function App() {
         openSettings();
         setTimeout(() => {
           const y = MOCK_SETTINGS_SECTION === 'remap' ? 1150
-            : MOCK_SETTINGS_SECTION === 'lock' ? 9999 : 620;
+            : MOCK_SETTINGS_SECTION === 'lock' ? 9999
+            : MOCK_SETTINGS_SECTION === 'devices' ? 0 : 620;
           settingsScrollRef.current?.scrollTo({ y, animated: false });
         }, 900);
       }
@@ -744,29 +745,41 @@ export default function App() {
   // synthetic varying power so the simulator demo actually moves.
   useEffect(() => {
     if (uiMode !== 'road' || !selectedRoute || !running) return;
+    // Advance physics by real elapsed time, not 1s per interval tick:
+    // this interval is 250ms, so tick(1) ran the ride clock (and
+    // distance) at 4x speed. Clamp dt so a background suspension
+    // doesn't teleport the rider on return.
+    let lastTickMs = performance.now();
     const t = setInterval(() => {
       const ride = rideRef.current;
       if (!ride) return;
+      const nowMs = performance.now();
+      const dtSec = Math.min(1, Math.max(0, (nowMs - lastTickMs) / 1000));
+      lastTickMs = nowMs;
       const realPower = snapRef.current.data?.powerW;
       const powerW = MOCK_MODE
         ? Math.round(225 + Math.sin(Date.now() / 9000) * 55)
         : realPower != null ? realPower : 0;
       setRidePower(Math.round(powerW));
-      const st = ride.tick(1, powerW);
+      const prevLeg = ride.leg;
+      const st = ride.tick(dtSec, powerW);
       setRideState(st);
+      if (st.leg !== prevLeg) {
+        track({
+          type: 'workout.turnaround', screen: 'road-ride',
+          props: {
+            routeId: selectedRoute.id, leg: st.leg,
+            direction: st.direction, elapsedSec: Math.round(st.elapsedSec),
+            traveledKm: Math.round(st.traveledM / 100) / 10,
+          },
+        });
+      }
       void core.setRoadContext({
         gradientPercent: st.gradePercent,
         difficultyPercent: stateRef.current.difficulty,
         speedKmh: st.speedMps * 3.6,
         cadenceRpm: snapRef.current.data?.cadenceRpm ?? null,
       }).catch(() => {});
-      if (st.finished) {
-        setTimer((prev) => pauseTimer(prev, performance.now()));
-        track({
-          type: 'workout.complete', screen: 'road-ride',
-          props: { routeId: selectedRoute.id, elapsedSec: Math.round(st.elapsedSec), gainM: Math.round(st.gainM) },
-        });
-      }
     }, 250);
     return () => clearInterval(t);
   }, [uiMode, selectedRoute, running, core]);
@@ -828,7 +841,7 @@ export default function App() {
     // Gear widget tappable in ERG (the rider, Dec 23 2026): select
     // 50×15 while in ERG setup — same setGear path as a disc tap.
     at(29500, () => { void core.setGear({ frontIndex: 1, rearIndex: 2 }).catch(() => {}); });
-    at(31000, () => setTimer((prev) => ({ ...prev, running: true })));
+    at(31000, () => setTimer((prev) => startTimer(prev, performance.now())));
     at(34000, () => { setIntensity(110); skipSegment(1); });
     at(37000, () => setTimer((prev) => ({ ...prev, running: false })));
     // Climb picker: list is avg-grade ascending, gentle rollers
@@ -857,7 +870,7 @@ export default function App() {
       setRecenterNonce((n) => n + 1);
     });
     at(64000, () => setTimer((prev) => ({ ...prev, running: false })));
-    at(66500, () => setTimer((prev) => ({ ...prev, running: true })));
+    at(66500, () => setTimer((prev) => startTimer(prev, performance.now())));
     at(69000, () => {
       // No setGear here: Free must show the Road-selected 34×28 —
       // one shared gear state across modes (screenshot proof).
@@ -1502,6 +1515,7 @@ export default function App() {
         {kind === 'controller' && connected ? (
           <Text style={styles.hint}>
             Firmware: {csnap.firmwareVersion ?? 'not exposed over Bluetooth'}
+            {'\n'}Battery: {csnap.batteryLevel != null ? `${csnap.batteryLevel}%` : 'not exposed over Bluetooth'}
           </Text>
         ) : null}
         {guidance ? <Text style={styles.hint}>{guidance}</Text> : null}
@@ -2171,17 +2185,17 @@ export default function App() {
             <View style={[styles.rideBanner, styles.glassOnMap]}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rideBannerTitle} numberOfLines={1}>
-                  {selectedRoute.name}{rideState.finished ? ' ✓' : ''}
+                  {selectedRoute.name}{rideState.leg > 1 ? ` · Leg ${rideState.leg} ${rideState.direction === -1 ? '↩ return' : '↪ out'}` : ''}
                 </Text>
                 <Text style={styles.rideBannerSub} numberOfLines={1}>
-                  {rideState.finished
-                    ? `${(selectedRoute.distanceM / 1000).toFixed(1)} km · ${formatClock(Math.round(rideState.elapsedSec))} · ${Math.round(rideState.gainM)} m climbed`
-                    : `${(Math.max(0, selectedRoute.distanceM - rideState.distanceM) / 1000).toFixed(1)} km to go · ${Math.max(0, Math.round(selectedRoute.gainM - rideState.gainM))} m gain left`}
+                  {`${((rideState.direction === 1
+                      ? Math.max(0, selectedRoute.distanceM - rideState.distanceM)
+                      : Math.max(0, rideState.distanceM)) / 1000).toFixed(1)} km to ${rideState.direction === 1 ? 'turnaround' : 'start'} · ${(rideState.traveledM / 1000).toFixed(1)} km ridden · ${Math.round(rideState.gainM)} m climbed`}
                 </Text>
               </View>
               <Pressable accessibilityLabel="Exit route" style={styles.exitButton}
                 onPress={() => measurePress('route-exit', () => {
-                  if (rideState.elapsedSec > 10 && !rideState.finished) {
+                  if (rideState.elapsedSec > 10) {
                     Alert.alert('Exit ride?', 'End this climb?', [
                       { text: 'Keep riding', style: 'cancel' },
                       { text: 'Exit', style: 'destructive', onPress: exitRoute },
@@ -2192,7 +2206,7 @@ export default function App() {
               </Pressable>
             </View>
 
-            {wattsHud(running || rideState.finished ? ridePower : power, [
+            {wattsHud(running ? ridePower : power, [
               { label: 'Cadence', value: `${cadence}` },
               { label: 'Grade', value: `${rideState.gradePercent >= 0 ? '' : '−'}${Math.abs(rideState.gradePercent).toFixed(1)}%`,
                 valueColor: gradeColor(rideState.gradePercent) },
@@ -2228,10 +2242,10 @@ export default function App() {
                 'Difficulty down', 'Difficulty up', true, true)}
               <Pressable accessibilityLabel="Start pause ride" style={[styles.startPink, styles.startPinkNarrow]}
                 onPress={() => measurePress('ride-toggle', () => {
-                  if (rideState.finished) exitRoute(); else toggleRunning();
+                  toggleRunning();
                 })}>
                 <Text style={styles.primaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-                  {rideState.finished ? 'Done' : timerButtonLabel(timer)}
+                  {timerButtonLabel(timer)}
                 </Text>
               </Pressable>
             </View>

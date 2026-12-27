@@ -191,6 +191,12 @@ export interface RouteRideState {
   /** Heading of travel, degrees clockwise from north, 0..360. */
   bearingDeg: number;
   finished: boolean;
+  /** Travel direction along route: 1 outbound, -1 return. */
+  direction: 1 | -1;
+  /** Leg number: 1 outbound, 2 return, 3 outbound again, ... */
+  leg: number;
+  /** Cumulative metres ridden across all legs. */
+  traveledM: number;
   elapsedSec: number;
   /** Positive elevation gained so far, metres. */
   gainM: number;
@@ -250,6 +256,9 @@ export class RouteRide {
   lat = 0;
   bearingDeg = 0;
   finished = false;
+  direction: 1 | -1 = 1;
+  leg = 1;
+  traveledM = 0;
   elapsedSec = 0;
   gainM = 0;
 
@@ -257,6 +266,9 @@ export class RouteRide {
   private readonly suffixGainM: number[];
   /** suffixSummitIndex[i] = index of the highest point at or after i. */
   private readonly suffixSummitIndex: number[];
+  /** prefixReturnGainM[i] = gain riding backward from point i to start. */
+  private readonly prefixReturnGainM: number[];
+  private readonly prefixSummitIndex: number[];
 
   constructor(route: BakedRoute, rider?: Partial<RiderParams>) {
     this.route = route;
@@ -284,6 +296,17 @@ export class RouteRide {
       }
     }
 
+    this.prefixReturnGainM = new Array<number>(points.length).fill(0);
+    this.prefixSummitIndex = new Array<number>(points.length).fill(0);
+    for (let i = 1; i < points.length; i++) {
+      // Riding backward across segment i-1->i climbs when it drops forward.
+      const drop = points[i - 1]![2] - points[i]![2];
+      this.prefixReturnGainM[i] = this.prefixReturnGainM[i - 1]! + Math.max(0, drop);
+      this.prefixSummitIndex[i] =
+        points[i]![2] >= points[this.prefixSummitIndex[i - 1]!]![2]
+          ? i : this.prefixSummitIndex[i - 1]!;
+    }
+
     this.updatePosition();
     if (points.length < 2 || this.totalDistanceM <= 0) {
       this.finished = true;
@@ -301,6 +324,9 @@ export class RouteRide {
       lat: this.lat,
       bearingDeg: this.bearingDeg,
       finished: this.finished,
+      direction: this.direction,
+      leg: this.leg,
+      traveledM: this.traveledM,
       elapsedSec: this.elapsedSec,
       gainM: this.gainM,
     };
@@ -310,9 +336,10 @@ export class RouteRide {
    * Advance the ride by `dtSec` at `powerW`. Sub-steps so no step
    * covers more than half a point spacing or half a second — grade
    * changes along the route are picked up as the rider crosses them,
-   * even for a large dt. At the route end distance clamps, `finished`
-   * is set, speed drops to 0, and later ticks change nothing (the
-   * clock stops too). Returns the new state snapshot.
+   * even for a large dt. At either route end the rider turns around
+   * (U-turn) and rides back: direction flips, heading reverses,
+   * grade sign reverses, leg increments, clock/gain keep counting.
+   * Loops forever until the rider exits. Returns the state snapshot.
    */
   tick(dtSec: number, powerW: number): RouteRideState {
     if (this.finished) {
@@ -322,7 +349,7 @@ export class RouteRide {
     let remaining = finiteOr(dtSec, 0);
     if (remaining <= 0) return this.state;
 
-    while (remaining > 0 && !this.finished) {
+    while (remaining > 0) {
       const speed = speedForPower(powerW, this.gradePercent, this.rider);
       this.speedMps = speed;
       if (speed <= 0) {
@@ -337,17 +364,29 @@ export class RouteRide {
         MAX_SUBSTEP_M / speed,
       );
       const stepM = speed * stepSec;
-      const roomM = this.totalDistanceM - this.distanceM;
+      const roomM = this.direction === 1
+        ? this.totalDistanceM - this.distanceM
+        : this.distanceM;
       if (stepM >= roomM) {
-        // Finish inside this sub-step: only the time to the line counts.
-        this.elapsedSec += roomM / speed;
-        this.advanceTo(this.totalDistanceM);
-        this.finished = true;
-        this.speedMps = 0;
-        remaining = 0;
+        // Reach the end inside this sub-step: ride to the line, turn
+        // around, and spend the leftover time on the next leg.
+        const usedSec = roomM / speed;
+        this.elapsedSec += usedSec;
+        this.traveledM += roomM;
+        this.advanceTo(this.direction === 1 ? this.totalDistanceM : 0);
+        this.direction = this.direction === 1 ? -1 : 1;
+        this.leg += 1;
+        this.updatePosition();
+        remaining -= usedSec;
+        if (roomM <= 0 && usedSec <= 0) {
+          // Degenerate zero-length guard: never spin forever.
+          this.elapsedSec += remaining;
+          remaining = 0;
+        }
       } else {
         this.elapsedSec += stepSec;
-        this.advanceTo(this.distanceM + stepM);
+        this.traveledM += stepM;
+        this.advanceTo(this.distanceM + this.direction * stepM);
         remaining -= stepSec;
       }
     }
@@ -357,7 +396,9 @@ export class RouteRide {
   /** Distance to the route end and climbing left to the summit. */
   remaining(): RemainingRoute {
     const points = this.route.points;
-    const distanceM = Math.max(0, this.totalDistanceM - this.distanceM);
+    const distanceM = this.direction === 1
+      ? Math.max(0, this.totalDistanceM - this.distanceM)
+      : Math.max(0, this.distanceM);
     if (points.length === 0) {
       return {
         distanceM,
@@ -375,24 +416,32 @@ export class RouteRide {
     const index = Math.floor(indexFloat);
     const frac = indexFloat - index;
 
-    // Positive gain from here to the end: the rest of this segment
-    // (pro-rated) plus everything after the next point.
     let remainingGainM = 0;
-    if (index < points.length - 1) {
-      const rise = points[index + 1]![2] - points[index]![2];
-      remainingGainM =
-        Math.max(0, rise) * (1 - frac) + this.suffixGainM[index + 1]!;
+    let summitIndex = index;
+    if (this.direction === 1) {
+      if (index < points.length - 1) {
+        const rise = points[index + 1]![2] - points[index]![2];
+        remainingGainM =
+          Math.max(0, rise) * (1 - frac) + this.suffixGainM[index + 1]!;
+      }
+      const aheadIndex = Math.min(index + 1, points.length - 1);
+      summitIndex = this.suffixSummitIndex[aheadIndex]!;
+    } else {
+      // Riding back: climbing where the route drops forward.
+      if (index < points.length - 1) {
+        const drop = points[index]![2] - points[index + 1]![2];
+        remainingGainM =
+          Math.max(0, drop) * frac + this.prefixReturnGainM[index]!;
+      } else {
+        remainingGainM = this.prefixReturnGainM[index]!;
+      }
+      summitIndex = this.prefixSummitIndex[index]!;
     }
-
-    // Summit = highest point ahead (including the next point onward);
-    // if we are already at/above it, nothing is left to climb to it.
-    const aheadIndex = Math.min(index + 1, points.length - 1);
-    const summitIndex = this.suffixSummitIndex[aheadIndex]!;
     const summitEleM = points[summitIndex]![2];
     const gainToSummitM = Math.max(0, summitEleM - this.eleM);
     const distanceToSummitM =
       gainToSummitM > 0
-        ? Math.max(0, summitIndex * POINT_SPACING_M - this.distanceM)
+        ? Math.abs(summitIndex * POINT_SPACING_M - this.distanceM)
         : 0;
 
     return {
@@ -407,7 +456,7 @@ export class RouteRide {
   /** Jump to an absolute distance (autodemo / resume); gain not credited. */
   seek(distanceM: number): RouteRideState {
     this.distanceM = Math.min(Math.max(0, finiteOr(distanceM, 0)), this.totalDistanceM);
-    this.finished = this.distanceM >= this.totalDistanceM;
+    this.finished = this.totalDistanceM <= 0;
     this.speedMps = 0;
     this.updatePosition();
     return this.state;
@@ -438,7 +487,7 @@ export class RouteRide {
       this.lon = only[0];
       this.lat = only[1];
       this.eleM = only[2];
-      this.gradePercent = only[3];
+      this.gradePercent = this.direction * only[3];
       return;
     }
     const frac = Math.min(1, Math.max(0, indexFloat - index));
@@ -447,9 +496,13 @@ export class RouteRide {
     this.lon = from[0] + (to[0] - from[0]) * frac;
     this.lat = from[1] + (to[1] - from[1]) * frac;
     this.eleM = from[2] + (to[2] - from[2]) * frac;
-    this.gradePercent = from[3] + (to[3] - from[3]) * frac;
+    const forwardGrade = from[3] + (to[3] - from[3]) * frac;
+    this.gradePercent = this.direction * forwardGrade;
     if (from[0] !== to[0] || from[1] !== to[1]) {
-      this.bearingDeg = bearingBetween(from[0], from[1], to[0], to[1]);
+      const forwardBearing = bearingBetween(from[0], from[1], to[0], to[1]);
+      this.bearingDeg = this.direction === 1
+        ? forwardBearing
+        : (forwardBearing + 180) % 360;
     }
   }
 }

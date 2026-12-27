@@ -243,38 +243,33 @@ test('RouteRide remaining: distance to end, gain to summit', () => {
   near(later.remainingGainM, 140 - ride.eleM, 0.5);
 });
 
-test('RouteRide remaining past the summit reports no climb to it', () => {
-  // Up 8% for 500 m, then down -8% for 500 m.
-  const route = syntheticRoute(
-    101,
-    (i) => (i <= 50 ? 100 + i * 0.8 : 140 - (i - 50) * 0.8),
-    (i) => (i <= 50 ? 8 : -8),
-  );
-  const ride = new RouteRide(route);
-  ride.tick(1000, 300); // finishes the whole route
-  assert.equal(ride.finished, true);
-  const done = ride.remaining();
-  assert.equal(done.distanceM, 0);
-  assert.equal(done.gainM, 0);
-  assert.equal(done.remainingGainM, 0);
-  near(ride.gainM, 40, 0.5);
+test('RouteRide turns around at the end and loops back', () => {
+  const ride = new RouteRide(flatThenClimb());
+  ride.seek(990);
+  assert.equal(ride.direction, 1);
+  near(ride.gradePercent, 8, 0.01);
+  const outBearing = ride.bearingDeg;
+  ride.tick(10, 250); // crosses 1000m end, returns down the climb
+  assert.equal(ride.finished, false);
+  assert.equal(ride.direction, -1);
+  assert.equal(ride.leg, 2);
+  assert.ok(ride.distanceM < 1000, 'heading back toward start');
+  assert.ok(ride.gradePercent < 0, `return grade reversed, got ${ride.gradePercent}`);
+  near(Math.abs(((ride.bearingDeg - outBearing + 540) % 360) - 180), 180, 1);
+  assert.ok(ride.traveledM > 10);
+  const rem = ride.remaining();
+  near(rem.distanceM, ride.distanceM, 1e-9);
 });
 
-test('RouteRide finishes clamped at the route end and stops', () => {
+test('RouteRide loops at the start too, legs keep counting', () => {
   const ride = new RouteRide(flatThenClimb());
-  ride.tick(10000, 250);
-  assert.equal(ride.finished, true);
-  assert.equal(ride.distanceM, 1000);
-  assert.equal(ride.speedMps, 0);
-  near(ride.eleM, 140, 1e-9);
-  near(ride.gainM, 40, 0.5);
-  assert.ok(ride.elapsedSec < 10000);
-
-  const elapsed = ride.elapsedSec;
-  ride.tick(60, 250);
-  assert.equal(ride.distanceM, 1000);
-  assert.equal(ride.elapsedSec, elapsed);
-  assert.equal(ride.speedMps, 0);
+  ride.tick(10000, 250); // many out-and-back legs, never finishes
+  assert.equal(ride.finished, false);
+  assert.ok(ride.leg > 2, `leg ${ride.leg}`);
+  assert.ok(ride.distanceM >= 0 && ride.distanceM <= 1000);
+  assert.ok(ride.traveledM > 1000);
+  assert.ok(ride.gainM > 40, 'gain accumulates each climbing leg');
+  near(ride.elapsedSec, 10000, 0.01);
 });
 
 test('RouteRide clock runs while stopped at 0W', () => {

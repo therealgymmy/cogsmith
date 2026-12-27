@@ -10,6 +10,9 @@
  *
  * - Advertises "Zwift SF2", manufacturer 0x094A, device id 8 = Ride Left
  *   (connect left only; right presses tunnel through it), 7 = Ride Right.
+ *   The advertisement shape is not trusted to stay that way: scans are
+ *   unfiltered and classifyControllerAdvertisement also accepts renamed
+ *   ("Zwift Ride DI") / service-hidden / renumbered advertisements.
  * - Service FC82 (firmware Jan 2025+) or legacy
  *   00000001-19ca-4651-86e5-fa29dcdd09d1. Characteristics ...0002 notify,
  *   ...0003 write, ...0004 indicate.
@@ -162,6 +165,97 @@ export function isRideLeft(bytes: Uint8Array | null): boolean {
   if (!bytes) return false;
   const parsed = parseManufacturerData(bytes);
   return parsed?.manufacturerId === ZWIFT_MANUFACTURER_ID && parsed.deviceId === ZWIFT_DEVICE_RIDE_LEFT;
+}
+
+export interface ControllerAdvertisement {
+  name?: string | null;
+  manufacturerData?: Uint8Array | null;
+  serviceUUIDs?: string[] | null;
+}
+
+export type ControllerNameClass =
+  | 'ride-di' | 'sf2' | 'zwift-ride' | 'zwift-other' | 'other' | 'none';
+
+export interface ControllerAdvertisementVerdict {
+  accept: boolean;
+  /** Machine-readable reason, safe for telemetry (no device name/id). */
+  reason: string;
+  nameClass: ControllerNameClass;
+  /** Manufacturer-data device code byte (8 = Ride Left), not an identifier. */
+  advDeviceCode: number | null;
+  manufacturerId: number | null;
+  hasZwiftService: boolean;
+}
+
+export function controllerNameClass(name: string | null | undefined): ControllerNameClass {
+  const n = (name ?? '').trim();
+  if (!n) return 'none';
+  if (/zwift\s+ride\s+di\b/i.test(n)) return 'ride-di';
+  if (/zwift\s+sf2\b/i.test(n)) return 'sf2';
+  if (/zwift.*\bride\b/i.test(n)) return 'zwift-ride';
+  if (/zwift/i.test(n)) return 'zwift-other';
+  return 'other';
+}
+
+/**
+ * Decide whether a BLE advertisement is a Ride controller we may connect
+ * to. Field failure Dec 27, 2026: after a Zwift session the controller
+ * vanished from Cogsmith scans (foundCount 0 twice) while Zwift shifting
+ * worked. The old scan was service-UUID-filtered at the OS level
+ * (startDeviceScan([fc82, legacy])), so an advertisement that hides the
+ * Zwift service — or renames itself (e.g. "Zwift Ride DI") / renumbers
+ * its manufacturer device code — never reached the name/manufacturer
+ * fallback in the callback. The scan is now unfiltered and this pure
+ * classifier is the only gate, so every advertisement shape is decided
+ * here and unit-tested.
+ *
+ * Rules: Ride Left manufacturer code (0x094A/8) always accepts; Ride
+ * Right (0x094A/7) always rejects (right presses tunnel through left)
+ * unless the advertisement explicitly names itself "Zwift Ride DI"
+ * (a combined/renamed advertisement must not be discarded on a legacy
+ * code); a Zwift controller name accepts even with a renumbered
+ * manufacturer code or no manufacturer data at all; a foreign
+ * manufacturer with a Zwift name needs the Zwift service advertised.
+ */
+export function classifyControllerAdvertisement(
+  adv: ControllerAdvertisement,
+): ControllerAdvertisementVerdict {
+  const nameClass = controllerNameClass(adv.name);
+  const parsed = adv.manufacturerData ? parseManufacturerData(adv.manufacturerData) : null;
+  const manufacturerId = parsed?.manufacturerId ?? null;
+  const advDeviceCode = parsed?.deviceId ?? null;
+  const hasZwiftService = (adv.serviceUUIDs ?? []).some(isZwiftServiceUuid);
+  const base = { nameClass, advDeviceCode, manufacturerId, hasZwiftService };
+  const zwiftMfr = manufacturerId === ZWIFT_MANUFACTURER_ID;
+  const zwiftName = nameClass !== 'other' && nameClass !== 'none';
+
+  if (zwiftMfr && advDeviceCode === ZWIFT_DEVICE_RIDE_RIGHT && nameClass !== 'ride-di') {
+    return { ...base, accept: false, reason: 'ride-right' };
+  }
+  if (zwiftMfr && advDeviceCode === ZWIFT_DEVICE_RIDE_LEFT) {
+    return { ...base, accept: true, reason: 'mfr-ride-left' };
+  }
+  if (nameClass === 'ride-di') {
+    return { ...base, accept: true, reason: 'name-ride-di' };
+  }
+  if (zwiftName && (zwiftMfr || !parsed)) {
+    return {
+      ...base,
+      accept: true,
+      reason: zwiftMfr ? 'name-zwift-mfr-renumbered' : 'name-zwift-no-mfr',
+    };
+  }
+  if (zwiftName && hasZwiftService) {
+    return { ...base, accept: true, reason: 'name-zwift-service' };
+  }
+  if (hasZwiftService && zwiftMfr) {
+    return { ...base, accept: true, reason: 'service-zwift-mfr' };
+  }
+  return {
+    ...base,
+    accept: false,
+    reason: zwiftName ? 'foreign-mfr-no-service' : 'not-zwift-controller',
+  };
 }
 
 function readVarint(bytes: Uint8Array, offset: number): { value: number; next: number } | null {

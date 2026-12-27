@@ -235,6 +235,7 @@ test('connection: controller scan error surfaces, late error ignored after stop'
 
 test('connection: rescan never clobbers a live controller (Dec 26 bug)', async () => {
   process.env.EXPO_PUBLIC_MOCK_FIRMWARE = '1.2.0';
+  process.env.EXPO_PUBLIC_MOCK_BATTERY = '73';
   const transport = new MockControllerTransport();
   const core = new ControllerCore(transport);
   await core.connect(controllerA);
@@ -242,6 +243,7 @@ test('connection: rescan never clobbers a live controller (Dec 26 bug)', async (
   assert.equal(core.getSnapshot().state, 'connected');
   assert.equal(core.getSnapshot().handshakeOk, true);
   assert.equal(core.getSnapshot().firmwareVersion, '1.2.0');
+  assert.equal(core.getSnapshot().batteryLevel, 73);
   // A later scan attempt (auto-connect race / Scan tap) must not turn a
   // working controller into scanning -> idle while buttons still work.
   await core.startScan(() => {});
@@ -254,9 +256,11 @@ test('connection: rescan never clobbers a live controller (Dec 26 bug)', async (
   assert.equal(core.getSnapshot().state, 'connected');
   assert.ok(core.getSnapshot().eventCount > 0);
   delete process.env.EXPO_PUBLIC_MOCK_FIRMWARE;
+  delete process.env.EXPO_PUBLIC_MOCK_BATTERY;
   await core.disconnect();
   assert.equal(core.getSnapshot().handshakeOk, false);
   assert.equal(core.getSnapshot().firmwareVersion, null);
+  assert.equal(core.getSnapshot().batteryLevel, null);
 });
 
 test('connection: rescan never clobbers a live trainer', async () => {

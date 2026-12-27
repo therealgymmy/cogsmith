@@ -53,6 +53,10 @@ export function timerForNewMode(): RideTimer {
 export function tickTimer(t: RideTimer, nowMs?: number): RideTimer {
   if (!t.running) return t;
   if (nowMs != null && t.anchorMs != null) return reconcileTimer(t, nowMs);
+  // Running without an anchor (legacy/demo state): re-anchor at the
+  // current elapsed instead of +1 per tick — the interval is 250ms,
+  // so tick-counting here ran the clock at 4x speed.
+  if (nowMs != null) return startTimer(t, nowMs);
   return { ...t, elapsedSec: t.elapsedSec + 1 };
 }
 

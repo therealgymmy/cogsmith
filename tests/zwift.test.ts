@@ -17,6 +17,7 @@ import {
   freeTargetWatts90,
   gearResistance,
   isCrossChained,
+  classifyControllerAdvertisement,
   isRideLeft,
   isZwiftServiceUuid,
   resolveZwiftCharacteristics,
@@ -69,6 +70,57 @@ test('manufacturer data identifies Ride Left (8) not Right (7)', () => {
   });
   assert.equal(isRideLeft(new Uint8Array([0x4a, 0x09, 8, 0, 0])), true);
   assert.equal(isRideLeft(new Uint8Array([0x4a, 0x09, 7, 0, 0])), false);
+});
+
+test('controller advertisement classifier: every shape Dec 27, 2026 could hide', () => {
+  const mfr = (code: number, id = 0x094a) =>
+    new Uint8Array([id & 0xff, (id >> 8) & 0xff, code, 0x11, 0x22]);
+  const cases: Array<[string, Parameters<typeof classifyControllerAdvertisement>[0], boolean, string]> = [
+    // Proven shape: Zwift SF2 + Ride Left code + FC82 advertised.
+    ['sf2-left', { name: 'Zwift SF2', manufacturerData: mfr(8), serviceUUIDs: ['fc82'] }, true, 'mfr-ride-left'],
+    // Right controller must never be connected directly.
+    ['sf2-right', { name: 'Zwift SF2', manufacturerData: mfr(7), serviceUUIDs: ['fc82'] }, false, 'ride-right'],
+    // Renamed advertisement, service hidden, no manufacturer data:
+    // the old OS-level service filter never delivered this packet.
+    ['ride-di-hidden', { name: 'Zwift Ride DI', manufacturerData: null, serviceUUIDs: null }, true, 'name-ride-di'],
+    // Renamed + renumbered manufacturer code.
+    ['ride-di-renumbered', { name: 'Zwift Ride DI', manufacturerData: mfr(9), serviceUUIDs: [] }, true, 'name-ride-di'],
+    // Renamed combined advertisement carrying the legacy right code.
+    ['ride-di-right-code', { name: 'Zwift Ride DI', manufacturerData: mfr(7), serviceUUIDs: [] }, true, 'name-ride-di'],
+    // SF2 name with renumbered code, service hidden.
+    ['sf2-renumbered', { name: 'Zwift SF2', manufacturerData: mfr(12), serviceUUIDs: [] }, true, 'name-zwift-mfr-renumbered'],
+    // Name only (manufacturer data absent from this packet).
+    ['sf2-name-only', { name: 'Zwift SF2', manufacturerData: null, serviceUUIDs: null }, true, 'name-zwift-no-mfr'],
+    // No name in this packet, Left code present.
+    ['left-no-name', { name: null, manufacturerData: mfr(8), serviceUUIDs: null }, true, 'mfr-ride-left'],
+    // Zwift service + Zwift manufacturer, unknown code, no name yet.
+    ['service-mfr', { name: null, manufacturerData: mfr(12), serviceUUIDs: ['0000fc82-0000-1000-8000-00805f9b34fb'] }, true, 'service-zwift-mfr'],
+    // Foreign manufacturer borrowing the name, no Zwift service: reject.
+    ['foreign-mfr', { name: 'Zwift SF2', manufacturerData: mfr(8, 0x004c), serviceUUIDs: [] }, false, 'foreign-mfr-no-service'],
+    // Trainer and unrelated devices: reject.
+    ['kickr', { name: 'KICKR CORE 1234', manufacturerData: null, serviceUUIDs: ['1826'] }, false, 'not-zwift-controller'],
+    ['unnamed', { name: null, manufacturerData: null, serviceUUIDs: null }, false, 'not-zwift-controller'],
+  ];
+  for (const [label, adv, accept, reason] of cases) {
+    const v = classifyControllerAdvertisement(adv);
+    assert.equal(v.accept, accept, label);
+    assert.equal(v.reason, reason, label);
+  }
+  const di = classifyControllerAdvertisement({ name: 'Zwift Ride DI' });
+  assert.equal(di.nameClass, 'ride-di');
+  assert.equal(di.hasZwiftService, false);
+});
+
+test('controller scan is unfiltered and retrieves system-connected controllers', () => {
+  // Structural regression (Dec 27, 2026): a service-UUID-filtered scan
+  // cannot see a service-hidden/renamed advertisement, and a controller
+  // held by Zwift on the same phone does not advertise at all.
+  const src = readFileSync(join(__dirname, '..', '..', 'src', 'controller.ts'), 'utf8');
+  assert.match(src, /startDeviceScan\(\s*null,/);
+  assert.match(src, /allowDuplicates: true/);
+  assert.match(src, /connectedDevices\(/);
+  assert.match(src, /classifyControllerAdvertisement\(/);
+  assert.doesNotMatch(src, /startDeviceScan\(\s*\[/);
 });
 
 test('held button is one press (edge detection)', () => {
@@ -865,4 +917,18 @@ test('timer derives elapsed from monotonic anchor, no tick drift', () => {
   // Seek re-anchors.
   const sought = seekTimer(resumed, 600, 210_000);
   assert.equal(reconcileTimer(sought, 215_000).elapsedSec, 605);
+});
+
+test('road ride tick advances by real dt, not 1s per 250ms interval', () => {
+  // Regression Dec 27, 2026: ride.tick(1, ...) inside a 250ms
+  // setInterval ran the road clock/distance at 4x speed.
+  assert.ok(!app.includes('ride.tick(1,'), 'no fixed 1s road tick');
+  assert.ok(app.includes('ride.tick(dtSec,'), 'road tick uses real dt');
+  assert.ok(app.includes('(nowMs - lastTickMs) / 1000'), 'dt from monotonic clock');
+  // Same 4x trap in the ride clock: running without anchor + 250ms
+  // ticks must re-anchor, not +1 per tick.
+  const unanchored = { elapsedSec: 10, running: true };
+  assert.equal(tickTimer(unanchored, 500_000).elapsedSec, 10);
+  assert.equal(tickTimer(tickTimer(unanchored, 500_000), 500_250).elapsedSec, 10);
+  assert.equal(tickTimer(tickTimer(unanchored, 500_000), 501_000).elapsedSec, 11);
 });

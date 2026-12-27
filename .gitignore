@@ -1,0 +1,15 @@
+node_modules/
+.expo/
+dist/
+.test-build/
+.env
+*.p8
+ios/
+android/
+local.config.json
+*.local.json
+.env.*
+!.env.example
+
+# Builder-local plugins/overlays (telemetry implementation etc.)
+local/

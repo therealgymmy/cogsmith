@@ -1,0 +1,8 @@
+{
+  "bundleIdentifier": "com.example.cogsmith",
+  "expoOwner": "your-expo-account",
+  "expoProjectId": "00000000-0000-0000-0000-000000000000",
+  "ascAppId": "0000000000",
+  "telemetryUrl": "",
+  "note": "Copy to local.config.json (gitignored). Personal builds fill these in; never commit real values."
+}

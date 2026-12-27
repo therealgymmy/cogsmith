@@ -1,0 +1,75 @@
+{
+  "expo": {
+    "android": {
+      "package": "com.example.cogsmith",
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT"
+      ]
+    },
+    "extra": {
+      "note": "Placeholder identifiers. Copy local.config.example.json to local.config.json (gitignored) with your own bundle ID / Expo project before building for a device. See SETUP.md."
+    },
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.example.cogsmith",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationWhenInUseUsageDescription": "Cogsmith does not track your location. The Road Mode map library references location APIs, but your position is never requested or used.",
+        "UIBackgroundModes": [
+          "bluetooth-central",
+          "bluetooth-central"
+        ]
+      },
+      "supportsTablet": false,
+      "buildNumber": "7",
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
+      }
+    },
+    "name": "Cogsmith",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "react-native-ble-plx",
+        {
+          "bluetoothAlwaysPermission": "Allow Cogsmith to connect to your smart trainer and handlebar controllers over Bluetooth.",
+          "isBackgroundEnabled": true,
+          "modes": [
+            "central"
+          ]
+        }
+      ],
+      "expo-updates",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0B0E13",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-asset",
+      "@maplibre/maplibre-react-native"
+    ],
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "scheme": "cogsmith",
+    "slug": "cogsmith",
+    "userInterfaceStyle": "dark",
+    "version": "0.3.0",
+    "updates": {
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
+    }
+  }
+}

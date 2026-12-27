@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<!--
+  DRAFT — not published. Owner approval pending.
+  Assumes Shimano/SRAM gearing presets + button remapping have landed;
+  re-check that copy against the shipped build before publishing.
+  Screenshots are placeholders: drop real simulator shots at
+  docs/screenshots/free-mode.png, erg-mode.png, road-mode.png, gearing.png
+  Add the public repo URL to the hero/footer links at publish time.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cogsmith — virtual gears for your smart trainer</title>
+<meta name="description" content="Open-source iOS app that controls a Bluetooth smart trainer: virtual shifting, ERG workouts, and road climbs.">
+<style>
+  :root{
+    --bg:#0b0e13; --panel:#141a22; --line:#232c38;
+    --text:#e8edf2; --muted:#9aa7b4; --accent:#ff6b35;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:0 20px 64px}
+  h1{font-size:44px;line-height:1.1;margin:0 0 12px}
+  h2{font-size:22px;margin:44px 0 12px}
+  p{margin:0 0 12px}
+  .muted{color:var(--muted)}
+  .hero{padding:64px 0 8px;text-align:center}
+  .bolt{font-size:52px;line-height:1;color:var(--accent);margin-bottom:16px}
+  .tagline{font-size:19px;color:var(--muted);max-width:560px;margin:0 auto}
+  .badges{margin-top:20px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .badge{border:1px solid var(--line);border-radius:999px;padding:4px 12px;
+    font-size:13px;color:var(--muted)}
+  .badge b{color:var(--accent);font-weight:600}
+  ul{margin:0;padding-left:20px}
+  li{margin:6px 0}
+  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+  figure.shot{margin:0;position:relative;aspect-ratio:9/19.5;background:var(--panel);
+    border:1px solid var(--line);border-radius:18px;overflow:hidden}
+  figure.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  figure.shot figcaption{position:absolute;inset:0;display:flex;flex-direction:column;
+    gap:6px;align-items:center;justify-content:center;text-align:center;
+    padding:16px;color:var(--muted);font-size:14px}
+  figure.shot figcaption code{font-size:11px;word-break:break-all}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card h3{margin:0 0 8px;font-size:17px}
+  .card .tag{color:var(--accent);font-weight:600}
+  table{border-collapse:collapse;width:100%;font-size:15px}
+  th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600}
+  pre{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:16px;overflow-x:auto;font-size:14px;line-height:1.5;white-space:pre-wrap}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+  .matrix-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  table.matrix{min-width:640px;background:var(--panel)}
+  table.matrix th{background:#10161f;text-transform:uppercase;font-size:12px;letter-spacing:.06em}
+  table.matrix td:first-child{font-weight:600;white-space:nowrap}
+  .status{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+  .status.verified{background:rgba(46,204,113,.16);color:#4ade80;border:1px solid rgba(46,204,113,.45)}
+  .status.unverified{background:rgba(154,167,180,.12);color:var(--muted);border:1px solid var(--line)}
+  .volunteers{border:1px solid rgba(255,107,53,.5);background:rgba(255,107,53,.08);
+    border-radius:14px;padding:14px 16px;margin:0 0 14px}
+  footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);
+    color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+
+  <section class="hero">
+    <div class="bolt" aria-hidden="true">&#9889;</div>
+    <h1>Cogsmith</h1>
+    <p class="tagline">Real gears on a smart trainer. Virtual shifting, ERG
+    workouts, and road climbs — controlled from your handlebar buttons,
+    phone in your pocket.</p>
+    <div class="badges">
+      <span class="badge">Open source (Apache-2.0)</span>
+      <span class="badge">iOS</span>
+      <span class="badge">Bluetooth FTMS trainers</span>
+    </div>
+  </section>
+
+  <h2>What it does</h2>
+  <ul>
+    <li><b>Free mode</b> — virtual gears mapped to trainer resistance.
+      Shimano and SRAM gearing presets (2&times; and 1&times;), top paddle
+      = easier on both sides, like a real cassette.</li>
+    <li><b>ERG mode</b> — the trainer holds your target watts; gear buttons
+      step the target up and down.</li>
+    <li><b>Road mode</b> — baked real-world climbs (Alpe d&rsquo;Huez,
+      Haleakala, Bay Area hills) with grade simulation at adjustable
+      difficulty, in a tilted 3D-terrain chase view.</li>
+    <li><b>Handlebar control</b> — shift, change difficulty, and drive the
+      workout from Zwift Ride frame buttons over Bluetooth, including the
+      small levers. Buttons are remappable.</li>
+  </ul>
+
+  <h2>Screenshots</h2>
+  <div class="shots">
+    <figure class="shot">
+      <figcaption>Free mode<code>screenshots/free-mode.png</code></figcaption>
+      <img src="screenshots/free-mode.png" alt="Cogsmith Free mode" onerror="this.remove()">
+    </figure>
+    <figure class="shot">
+      <figcaption>ERG mode<code>screenshots/erg-mode.png</code></figcaption>
+      <img src="screenshots/erg-mode.png" alt="Cogsmith ERG mode" onerror="this.remove()">
+    </figure>
+    <figure class="shot">
+      <figcaption>Road mode<code>screenshots/road-mode.png</code></figcaption>
+      <img src="screenshots/road-mode.png" alt="Cogsmith Road mode" onerror="this.remove()">
+    </figure>
+    <figure class="shot">
+      <figcaption>Gearing &amp; buttons<code>screenshots/gearing.png</code></figcaption>
+      <img src="screenshots/gearing.png" alt="Cogsmith gearing and button settings" onerror="this.remove()">
+    </figure>
+  </div>
+
+  <h2>Get it</h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Build it yourself</h3>
+      <p>The full app is open source under Apache-2.0. Clone the repo,
+      build it with your own Apple account, run it on your phone.
+</p>
+    </div>
+  </div>
+
+  <h2>Compatibility</h2>
+  <div class="volunteers">
+    <p style="margin:0"><b>Looking for volunteers to test on other devices.</b>
+    Only the two rows marked Verified have been tested on real hardware.
+    Everything else in the matrix is unverified — it speaks the standard
+    protocol and is expected to work, but nobody has confirmed it yet.
+    Own one of those devices? Test it and report back; that is how a row
+    becomes Verified.</p>
+  </div>
+  <div class="matrix-wrap">
+  <table class="matrix">
+    <tr><th>Hardware</th><th>Type</th><th>Status</th><th>Notes</th></tr>
+    <tr><td>Wahoo KICKR CORE 2</td><td>Trainer</td>
+      <td><span class="status verified">Verified</span></td>
+      <td>ERG, resistance, and grade simulation tested on real hardware.</td></tr>
+    <tr><td>Zwift Ride V2, firmware 1.3.0</td><td>Controller</td>
+      <td><span class="status verified">Verified</span></td>
+      <td>Buttons kept working in Cogsmith many days after last using Zwift — unlocked once, working ever since, no daily unlock. Some riders elsewhere report buttons stopping on firmware 1.3+; if that happens, Cogsmith warns in-app. Trainer itself is not locked.</td></tr>
+    <tr><td>Wahoo KICKR / KICKR CORE (other models)</td><td>Trainer</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>FTMS expected; not tested.</td></tr>
+    <tr><td>Tacx NEO / Flux</td><td>Trainer</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>FTMS expected; not tested.</td></tr>
+    <tr><td>Elite Suito / Direto</td><td>Trainer</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>FTMS expected; not tested.</td></tr>
+    <tr><td>Saris H3</td><td>Trainer</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>FTMS expected; not tested.</td></tr>
+    <tr><td>JetBlack Volt / Victory</td><td>Trainer</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>FTMS expected; not tested.</td></tr>
+    <tr><td>Zwift Ride V1 / firmware below 1.3</td><td>Controller</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>Same protocol expected; not tested.</td></tr>
+    <tr><td>Zwift Click</td><td>Controller</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>Same protocol expected; not tested.</td></tr>
+    <tr><td>Zwift Play</td><td>Controller</td>
+      <td><span class="status unverified">Unverified</span></td>
+      <td>Same protocol expected; not tested.</td></tr>
+  </table>
+  </div>
+  <p class="muted" style="margin-top:10px">Full matrix in COMPATIBILITY.md.</p>
+
+  <h2>How it works</h2>
+  <ul>
+    <li>Trainer control uses FTMS, the standard Bluetooth Fitness Machine
+      Service — ERG target power, resistance level, and grade simulation,
+      negotiated against what your trainer actually reports.</li>
+    <li>Virtual shifting is resistance emulation from the gear ratio, so it
+      works on any FTMS trainer, not just one brand&rsquo;s cog.</li>
+    <li>Controller support uses the open, unencrypted Bluetooth protocol
+      of hardware you own, implemented from public community documentation.
+      No vendor code, keys, or logos.</li>
+    <li>Routes are baked ahead of time from OpenStreetMap data; the app
+      runs offline on the bike. No account needed.</li>
+    <li>Expo / React Native, with the protocol logic in pure, unit-tested
+      modules.</li>
+  </ul>
+
+  <h2>Set it up with your agent</h2>
+  <p>You need a Mac with Xcode and Node, and an Apple account. Point your agent at the repo:</p>
+  <pre><code>Read AGENTS.md in this repo and set Cogsmith up on my iPhone.
+Run the simulator demo first, then build for my phone and help me
+pair my trainer and handlebar controllers. Tell me what you
+verified on real hardware vs. the simulator.</code></pre>
+  <p class="muted">Humans who prefer to do it by hand: see SETUP.md.</p>
+
+  <h2>Privacy</h2>
+  <p>No accounts, no tracking. Telemetry ships as an off-by-default stub
+  with no endpoint and no network code; it only does anything if a
+  builder wires up their own. Your rides stay on your phone.</p>
+
+  <footer>
+    <p>Cogsmith is not affiliated with, sponsored by, or endorsed by Zwift,
+    Wahoo, Shimano, or SRAM. Those names are used only to say what hardware
+    Cogsmith works with. Code is Apache-2.0; the Cogsmith name and icon are
+    trademarks of the project owner (see TRADEMARK.md). Route data is
+    derived from OpenStreetMap (ODbL) — see NOTICE.md.</p>
+  </footer>
+
+</main>
+</body>
+</html>

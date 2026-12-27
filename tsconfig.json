@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "strict": true
+  },
+  "exclude": [
+    "node_modules",
+    ".test-build",
+    "tests",
+    "local"
+  ],
+  "extends": "expo/tsconfig.base",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ]
+}

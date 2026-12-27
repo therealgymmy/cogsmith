@@ -1,0 +1,16 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Personal-data / secret scan
+        run: |
+          ! grep -rInE 'jimmylu|therealgymmy|chubby-shell|workers\.dev' --exclude=package-lock.json --exclude-dir=.github .
+          ! grep -rInE '(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})' --exclude=package-lock.json --exclude-dir=.github .

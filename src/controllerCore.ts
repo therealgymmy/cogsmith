@@ -454,7 +454,7 @@ export class MockControllerTransport implements ControllerTransport {
     return (process.env.EXPO_PUBLIC_MOCK_FIRMWARE ?? '') || null;
   }
   async readBatteryLevel(): Promise<number | null> {
-    const raw = process.env.EXPO_PUBLIC_MOCK_BATTERY;
+    const raw = process.env.EXPO_PUBLIC_MOCK_BATTERY ?? '';
     if (raw == null || raw === '') return null;
     const n = Number(raw);
     return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : null;

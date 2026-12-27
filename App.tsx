@@ -42,6 +42,12 @@ import {
 } from './src/logic/firmwareLock';
 import { resolveModeAction, type UiMode } from './src/logic/modeActions';
 import {
+  DEFAULT_CLIMB_ID,
+  deviceStatusAccessibilityLabel,
+  ergProgramsEntryVisible,
+  statusDotColor,
+} from './src/logic/chrome';
+import {
   clampDifficulty,
   clampFtp,
   clampIntensity,
@@ -149,6 +155,9 @@ const AUTODEMO = MOCK_MODE && process.env.EXPO_PUBLIC_MOCK_AUTODEMO === '1';
 // section, and/or preselect a gearing preset. Never set in release builds.
 const MOCK_SETTINGS_SECTION = MOCK_MODE ? (process.env.EXPO_PUBLIC_MOCK_SETTINGS ?? '') : '';
 const MOCK_GEARING = MOCK_MODE ? (process.env.EXPO_PUBLIC_MOCK_GEARING ?? '') : '';
+// Mock-only initial screen for deterministic simulator screenshots:
+// free | erg | road | programs (ERG + programs sheet). Never release.
+const MOCK_SCREEN = MOCK_MODE ? (process.env.EXPO_PUBLIC_MOCK_SCREEN ?? '') : '';
 
 // Design A (the rider picked "Build A only", Dec 23, 2026): Free/ERG/Road
 // are resistance sources picked by a segmented selector; Builder is
@@ -183,7 +192,7 @@ const MUTED = '#A7B3C4';
 const TABULAR = ['tabular-nums'] as const;
 // Road climb picker (the rider, Dec 23 2026): actual list + elevation
 // preview below. List region is fixed-height and scrolls internally
-// so more climbs can be added without a redesign; preview/top bar/
+// so more climbs can be added without a redesign; preview/status cluster/
 // selector/difficulty/Start stay pinned. Peek geometry (the rider's
 // screenshot, Dec 23 2026): 26pt of the next row shows — top padding
 // (6) + full title line (19) + 1pt gap — so the container's rounded
@@ -214,12 +223,6 @@ interface SetupToken {
   kinds: ConnectionKind[];
   cancelled: boolean;
   cancelReason: 'superseded' | 'stopped' | 'disconnect' | null;
-}
-
-function phaseDot(phase: ConnectionPhase): string {
-  if (phase === 'connected') return '#8fd18b';
-  if (phase === 'searching' || phase === 'connecting' || phase === 'found') return '#f0b24a';
-  return '#e06c5a';
 }
 
 export default function App() {
@@ -266,7 +269,10 @@ export default function App() {
   const scanCancelRef = useRef<(() => void) | null>(null);
   const setupSeqRef = useRef(0);
 
-  const [uiMode, setUiMode] = useState<UiMode>('free');
+  const [uiMode, setUiMode] = useState<UiMode>(
+    MOCK_SCREEN === 'erg' || MOCK_SCREEN === 'programs' ? 'erg'
+      : MOCK_SCREEN === 'road' ? 'road' : 'free',
+  );
   const [timer, setTimer] = useState<RideTimer>(INITIAL_TIMER);
   const running = timer.running;
   const elapsed = timer.elapsedSec;
@@ -295,14 +301,14 @@ export default function App() {
   const [builderName, setBuilderName] = useState('My Workout');
   const [builderText, setBuilderText] = useState(serializeWorkout(TEMPLATES[0]!.steps));
   const [sheetMounted, setSheetMounted] = useState(false);
-  const [planOpen, setPlanOpen] = useState(false);
-  // Programs sheet (top-right widget): preset/custom list first,
+  const [planOpen, setPlanOpen] = useState(MOCK_SCREEN === 'programs');
+  // Programs sheet (ERG screen program row): preset/custom list first,
   // custom builder behind "Build your own" (the rider, Dec 23 2026).
   const [planView, setPlanView] = useState<'list' | 'builder'>('list');
   // Device strip: expanded while disconnected (setup), collapses once
   // connected; tap toggles (override until connection state flips).
   const [stripOverride, setStripOverride] = useState<boolean | null>(null);
-  const [selectedClimbId, setSelectedClimbId] = useState(ROUTES[0]!.id);
+  const [selectedClimbId, setSelectedClimbId] = useState(DEFAULT_CLIMB_ID);
   const climbListRef = useRef<ScrollViewInstance | null>(null);
   // Edge fades only where content is actually cut off: top fade
   // hidden at scroll-top (it banded over the first row's title in
@@ -824,7 +830,7 @@ export default function App() {
     // Plan sheet, Settings, Scan connect, controller shifts.
     at(3000, () => setStripOverride(false));
     at(6000, () => setStripOverride(true));
-    // ERG setup in the disconnected state — top bar + current-program
+    // ERG setup in the disconnected state — status dots + current-program
     // row visible, gear widget same size as Free-expanded above.
     at(9000, () => { setStripOverride(null); setUiMode('erg'); });
     at(12000, () => { setPlanView('list'); setPlanOpen(true); });
@@ -1464,7 +1470,7 @@ export default function App() {
       : (controllerConnected ? (csnap.deviceName ?? 'Ride controller') : 'Ride controller');
     return (
       <View style={styles.connectionRow} key={kind}>
-        <View style={[styles.dot, { backgroundColor: phaseDot(phase) }]} />
+        <View style={[styles.dot, { backgroundColor: statusDotColor(phase) }]} />
         <Text style={styles.connectionRowText} numberOfLines={1}>
           {name} — {connectionPhaseLabel(phase, foundCount)}
         </Text>
@@ -1588,15 +1594,12 @@ export default function App() {
   const selectedClimb = ROUTES.find((r) => r.id === selectedClimbId) ?? ROUTES[0]!;
   const ridingChrome = timer.running && uiMode !== 'road';
 
-  // ERG programs (the rider, Dec 23 2026: "I don't see different programs
-  // I can pick" — the old chips only rendered when the device strip
-  // was collapsed, so in the usual disconnected setup state they were
-  // invisible, and slice(0,3) hid Over-Unders + custom programs).
-  // Now the top-right "ERG Programs" widget (always visible, every
-  // mode) opens a sheet listing all presets + saved programs + the
-  // custom builder; the ERG page keeps a compact current-program row.
-  // Switching is disabled while running (no stray-tap reset) and
-  // asks first when paused mid-workout.
+  // ERG programs: entry point is the ERG screen's current-program
+  // row only (Canvas mockup, approved Dec 27 2026) — no ERG Programs
+  // button on Free or Road, and no top bar. The sheet lists all
+  // presets + saved programs + the custom builder. Switching is
+  // disabled while running (no stray-tap reset) and asks first
+  // when paused mid-workout.
   const openPrograms = () => {
     track({ type: 'screen.view', screen: 'builder', action: 'programs-open' });
     setNotice(null); setPlanView('list'); setPlanOpen(true);
@@ -1619,7 +1622,7 @@ export default function App() {
     } else apply();
   };
   // Compact current-program row on the ERG page; tap opens the sheet.
-  const programRow = () => (
+  const programRow = () => !ergProgramsEntryVisible(uiMode) ? null : (
     <Pressable accessibilityLabel="Change ERG program" style={styles.cardHeadRow}
       onPress={() => measurePress('programs-open', openPrograms)}>
       <Text style={styles.cardLabel}>PROGRAM</Text>
@@ -1817,10 +1820,9 @@ export default function App() {
     );
     return (
       <View style={styles.previewCard}>
+        {/* Route name shows once, in the selected list row above —
+            no duplicate name overlay on the preview (Dec 27 2026). */}
         <View style={styles.cardHeadRow}>
-          <Text style={styles.previewTitle} numberOfLines={1}>
-            {route.name}
-          </Text>
           <Text style={styles.previewRegion} numberOfLines={1}>{route.region}</Text>
         </View>
         <View style={styles.previewStatsRow}>
@@ -1932,56 +1934,37 @@ export default function App() {
         opacity: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.55] }),
       }]}>
       <Pressable style={styles.page} onPress={() => Keyboard.dismiss()}>
-        {/* Top bar (the rider, Dec 23 2026): title gone. Left widget =
-            trainer + controller connection (tap: connect both /
-            stop scan / settings when connected). Right widget =
-            ERG Programs sheet. One compact 54pt row replaces the
-            old title + device strip + scan panel (~92-184pt). */}
-        <View style={styles.topBar}>
-          <Pressable accessibilityLabel={bannerScanningKind ? 'Stop scan' : anyDisconnected ? 'Connect trainer and controller' : 'Devices and settings'}
-            style={({ pressed }) => [styles.topWidget, styles.topWidgetLeft, pressed && styles.cogPressed]}
-            onPress={() => measurePress('top-connect', () => {
-              if (bannerScanningKind) stopScan();
-              else if (anyDisconnected) requestSetup(SCAN_KINDS, 'manual', false);
-              else openSettings();
-            })}>
-            <View style={styles.topWidgetHead}>
-              <View style={[styles.dot, { backgroundColor: phaseDot(trainerPhase) }]} />
-              <Text style={[styles.topDevice, trainerConnected && styles.topDeviceOn]} numberOfLines={1}>
-                Trainer
-              </Text>
-              <View style={[styles.dot, { backgroundColor: phaseDot(controllerPhase) }]} />
-              <Text style={[styles.topDevice, controllerConnected && styles.topDeviceOn]} numberOfLines={1}>
-                Controller
-              </Text>
-              <View style={{ flex: 1 }} />
-              <Pressable accessibilityLabel="Settings" hitSlop={{ top: 14, bottom: 14, left: 10, right: 10 }}
-                onPress={() => measurePress('settings-open', openSettings)}>
-                <Text style={styles.topGear}>⚙</Text>
-              </Pressable>
-            </View>
-            <Text style={[styles.topWidgetSub, (bannerScanningKind || anyDisconnected) && styles.topWidgetAction]}
-              numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-              {bannerScanningKind
-                ? `Scanning ${bannerScanningKind} · tap to stop`
-                : !anyDisconnected
-                  ? `Connected · FTP ${ftp}W`
-                  : trainerConnected || controllerConnected
-                    ? `${trainerConnected ? 'Trainer' : 'Controller'} connected · Connect ›`
-                    : 'Tap to connect both ›'}
-            </Text>
-          </Pressable>
-          <Pressable accessibilityLabel="ERG Programs"
-            style={({ pressed }) => [styles.topWidget, styles.topWidgetRight,
-              timer.running && styles.topWidgetDimmed, pressed && styles.cogPressed]}
-            onPress={() => measurePress('programs-open', openPrograms)}>
-            <Text style={styles.topWidgetTitle} numberOfLines={1}
-              adjustsFontSizeToFit minimumFontScale={0.85}>ERG Programs</Text>
-            <Text style={styles.topWidgetSub} numberOfLines={1}
-              adjustsFontSizeToFit minimumFontScale={0.8}>
-              {timer.running ? `${program.name} · running` : `${program.name} ›`}
-            </Text>
-          </Pressable>
+        {/* Compact chrome (Canvas mockup, Dec 27 2026): no top bar.
+            Top-right only: trainer + controller status dots (tap:
+            connect both / stop scan / settings when connected) and
+            the settings gear. ERG program settings live on the ERG
+            screen's program row, nowhere else. */}
+        <View style={styles.statusClusterRow}>
+          <View style={styles.statusCluster}>
+            <Pressable
+              accessibilityLabel={bannerScanningKind ? 'Stop scan' : anyDisconnected ? 'Connect trainer and controller' : 'Devices and settings'}
+              accessibilityHint={`${deviceStatusAccessibilityLabel('trainer', trainerPhase)}. ${deviceStatusAccessibilityLabel('controller', controllerPhase)}`}
+              style={({ pressed }) => [styles.statusDots, pressed && styles.cogPressed]}
+              onPress={() => measurePress('status-connect', () => {
+                if (bannerScanningKind) stopScan();
+                else if (anyDisconnected) requestSetup(SCAN_KINDS, 'manual', false);
+                else openSettings();
+              })}>
+              <View
+                accessible
+                accessibilityLabel={deviceStatusAccessibilityLabel('trainer', trainerPhase)}
+                style={[styles.dot, styles.statusDot, { backgroundColor: statusDotColor(trainerPhase) }]} />
+              <View
+                accessible
+                accessibilityLabel={deviceStatusAccessibilityLabel('controller', controllerPhase)}
+                style={[styles.dot, styles.statusDot, { backgroundColor: statusDotColor(controllerPhase) }]} />
+            </Pressable>
+            <Pressable accessibilityLabel="Settings"
+              style={({ pressed }) => [styles.gearButton, pressed && styles.cogPressed]}
+              onPress={() => measurePress('settings-open', openSettings)}>
+              <Text style={styles.topGear}>⚙</Text>
+            </Pressable>
+          </View>
         </View>
 
         {!ridingChrome ? (
@@ -2520,7 +2503,6 @@ const styles = StyleSheet.create({
     paddingTop: 12, paddingBottom: 10, gap: 7,
     backgroundColor: GLASS, borderColor: GLASS_BORDER, borderWidth: 1,
   },
-  previewTitle: { color: INK, fontSize: 16, lineHeight: 20, fontWeight: '800', flexShrink: 1 },
   previewStatsRow: { flexDirection: 'row', gap: 8 },
   previewStat: { flex: 1, gap: 1 },
   previewStatValue: { color: INK, fontSize: 17, lineHeight: 21, fontWeight: '800', fontVariant: TABULAR },
@@ -2905,22 +2887,24 @@ const styles = StyleSheet.create({
   programBuildText: { color: '#EDE9FE', fontSize: 16, lineHeight: 20, fontWeight: '700' },
   programBackRow: { height: 36, justifyContent: 'center' },
   programBackText: { color: PINK, fontSize: 15, fontWeight: '700' },
-  // Top bar: connection widget (left, wider) + ERG Programs (right).
-  topBar: { flexDirection: 'row', gap: 8, height: 54 },
-  topWidget: {
-    borderRadius: 18, paddingHorizontal: 12, justifyContent: 'center', gap: 2,
+  // Compact status cluster: dots + gear, top-right, no top bar.
+  statusClusterRow: { flexDirection: 'row', justifyContent: 'flex-end', height: 36 },
+  statusCluster: {
+    flexDirection: 'row', alignItems: 'center', gap: 2,
+    borderRadius: 999, paddingHorizontal: 6,
     backgroundColor: GLASS, borderColor: GLASS_BORDER, borderWidth: 1,
   },
-  topWidgetLeft: { flex: 1.7, paddingHorizontal: 10 },
-  topWidgetRight: { flex: 0.95, backgroundColor: 'rgba(139,92,246,0.10)', borderColor: 'rgba(167,139,250,0.45)' },
-  topWidgetHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  topDevice: { color: MUTED, fontSize: 13, lineHeight: 17, fontWeight: '700', flexShrink: 1 },
-  topDeviceOn: { color: INK },
-  topGear: { color: MUTED, fontSize: 15, lineHeight: 17, width: 20, textAlign: 'center' },
-  topWidgetTitle: { color: INK, fontSize: 14, lineHeight: 18, fontWeight: '800' },
-  topWidgetSub: { color: MUTED, fontSize: 12, lineHeight: 15, fontWeight: '600', fontVariant: TABULAR },
-  topWidgetAction: { color: '#FF8FA5' },
-  topWidgetDimmed: { opacity: 0.55 },
+  statusDots: {
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+    minWidth: 44, minHeight: 34, justifyContent: 'center',
+    paddingHorizontal: 6, borderRadius: 999,
+  },
+  statusDot: { width: 10, height: 10, borderRadius: 5 },
+  gearButton: {
+    width: 40, minHeight: 34, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 999,
+  },
+  topGear: { color: MUTED, fontSize: 19, lineHeight: 22, width: 24, textAlign: 'center' },
   ergBlocksRow: { flex: 1, height: undefined, minHeight: 40, gap: 5 },
   ergBlock: { minWidth: 12, borderRadius: 7 },
   ergBlockCurrent: {

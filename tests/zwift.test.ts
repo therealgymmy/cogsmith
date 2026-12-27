@@ -770,8 +770,8 @@ test('ScrollView only in settings sheet + climb list (page never scrolls)', () =
     'bottom fade hidden at scroll-end');
   assert.ok(!app.includes("backgroundColor: 'rgba(11,11,18,0.34)'"),
     'no solid fade band over row text');
-  assert.ok(app.includes('Scanning ${bannerScanningKind} · tap to stop'),
-    'scanning sub-line fits without ellipsis');
+  assert.ok(app.includes("bannerScanningKind ? 'Stop scan'"),
+    'status dots tap stops an in-progress scan');
   // the rider, Dec 23 2026: gear widget clickable in all 3 screens,
   // ERG not dimmed/disabled; ERG buttons above the gear widget so
   // it pins to the bottom like Free.
@@ -803,13 +803,15 @@ test('main page is fixed-height flex (fits one screen)', () => {
   assert.ok(/page: \{ flex: 1,/.test(app), 'page style flexes to screen height');
   assert.ok(/builderBody: \{ flex: 1[,}]/.test(app), 'plan builder body flexes instead of scrolling');
   // Design A (the rider, Dec 23, 2026): source selector, no dock, no
-  // decorative blobs. A4 header (the rider, Dec 23 2026): title replaced
-  // by compact top bar — connection widget left, ERG Programs right.
+  // decorative blobs. Canvas mockup (approved Dec 27, 2026): no top
+  // bar; compact status dots + settings gear top-right; ERG
+  // Programs entry only on the ERG screen.
   assert.ok(app.includes('styles.selector'), 'Free/ERG/Road source selector');
-  assert.ok(app.includes('styles.topBar'), 'compact top bar replaces title');
+  assert.ok(app.includes('styles.statusClusterRow'), 'compact status dots + gear top-right');
+  assert.ok(!app.includes('styles.topBar'), 'no top bar');
   assert.ok(!app.includes('>Cogsmith</Text>'), 'no Cogsmith title header');
-  assert.ok(app.includes('accessibilityLabel="ERG Programs"'), 'ERG Programs widget top-right');
-  assert.ok(app.includes('Connect trainer and controller'), 'connection widget top-left');
+  assert.ok(!app.includes('accessibilityLabel="ERG Programs"'), 'no ERG Programs button in chrome');
+  assert.ok(app.includes('Connect trainer and controller'), 'status dots connect both');
   assert.ok(app.includes('Build custom program'), 'custom builder inside Programs sheet');
   assert.ok(!app.includes('[...TEMPLATES, ...programs].slice(0, 3)'), 'all programs listed, none sliced away');
   assert.ok(app.includes('const maxH = onMap ? 62 : 82;'),
